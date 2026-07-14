@@ -1,0 +1,57 @@
+schema_version: "0.1.0"
+
+model:
+  name: gpt-5.5
+  version: "2026-05-01"
+  endpoint: https://api.example.com/v1
+  provider: azure
+  tokenizer_id: cl100k_base
+  deployment_hash: abc123
+
+limits:
+  max_input:
+    value: 128000
+    unit: tokens
+    tokenizer_id: cl100k_base
+  max_output:
+    value: 8192
+    unit: tokens
+    tokenizer_id: cl100k_base
+  context_window:
+    value: 200000
+    unit: tokens
+
+truncation:
+  unit: tokens
+  tokenizer_id: cl100k_base
+  boundary_behavior: hard_cut
+
+tool_calling:
+  enabled: true
+  max_tools: 128
+  parallel_tool_calls: true
+  tool_choice_default: auto
+  format: openai
+
+reasoning:
+  supported: true
+  mode: extended_thinking
+  budget:
+    value: 32000
+    unit: tokens
+  exposed: false
+
+sampling_defaults:
+  temperature: 1.0
+  top_p: 1.0
+  top_k: null
+  frequency_penalty: 0
+  presence_penalty: 0
+
+capabilities:
+  streaming: true
+  json_mode: true
+  vision: false
+  function_calling: true
+
+custom_provider_quirk: "some value the schema doesn't model yet"

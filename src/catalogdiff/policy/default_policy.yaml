@@ -1,0 +1,66 @@
+# Default severity policy for CatalogDiff.
+# Copy this file, edit it, and pass it via `catalogdiff diff --policy your_policy.yaml`
+# to tune tolerances and severities without touching code.
+
+version: "0.1.0"
+
+# Base severity assigned to each diff outcome, before field-specific
+# overrides or the allowlist are considered. `null` means "not a finding"
+# (equal values are never reported).
+outcome_severity:
+  equal: null
+  within_tolerance: cosmetic
+  value_diff: warning
+  type_diff: critical
+  unit_mismatch: critical
+  semantic_unverifiable: unverifiable
+  present_in_a_only: warning
+  present_in_b_only: warning
+
+# Per-field severity overrides. First matching entry wins. A path ending
+# in ".*" matches any path with that prefix. `outcomes`, if given,
+# restricts the override to only those diff outcomes; omitted means it
+# applies regardless of outcome.
+field_overrides:
+  - path: truncation.unit
+    severity: critical
+    outcomes: [unit_mismatch]
+    reason: >-
+      Truncation unit mismatch is the flagship silent-failure bug class
+      this tool exists to catch (bytes vs. tokens at the same numeric
+      limit produces a large, invisible behavioral gap). Restricted to the
+      unit_mismatch outcome: when both sides simply omit unit metadata
+      (semantic_unverifiable), that's a data-quality gap, not a confirmed
+      divergence, so it stays at the default unverifiable tier.
+
+  - path: tool_calling.enabled
+    severity: critical
+    reason: "Tool availability flipping changes agent capability entirely."
+
+  - path: tool_calling.parallel_tool_calls
+    severity: critical
+    reason: "Parallel tool-call support changes agent orchestration behavior."
+
+  - path: reasoning.supported
+    severity: critical
+    reason: "Reasoning availability flipping changes model behavior on complex tasks."
+
+  - path: model_identity.deployment_hash
+    severity: cosmetic
+    reason: "Deployment hash changes on every redeploy; not behaviorally meaningful alone."
+
+  - path: model_identity.version
+    severity: cosmetic
+    reason: "Version string differences are informational, not behavioral."
+
+# Relative tolerances for numeric fields, keyed by dotted path. A
+# difference within this fraction of the larger value is WITHIN_TOLERANCE
+# instead of VALUE_DIFF.
+tolerances:
+  sampling_defaults.temperature: 0.02
+  sampling_defaults.top_p: 0.02
+
+# Known-acceptable differences, downgraded to COSMETIC with the reason
+# recorded in the report for auditability. Use sparingly — every entry
+# here is a place the gate has been told not to look.
+allowlist: []
