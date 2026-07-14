@@ -75,7 +75,7 @@ def test_cost_guard_aborts_before_exceeding_max_calls():
 
 def test_probe_cache_hit_avoids_backend_call(tmp_path):
     cache_path = tmp_path / "cache.json"
-    tasks = select_tasks(seed=0, n=4)
+    tasks = select_tasks(seed=0, n=4, budget_a_tokens=1000, budget_b_tokens=4000)
     requested = {t: 100 for t in tasks}
 
     backend1 = FakeBackend(requested_tokens_per_task=requested)

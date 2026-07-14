@@ -110,6 +110,14 @@ def test_diff_command_without_probe_makes_zero_model_calls(tmp_path, monkeypatch
 
 def test_diff_command_with_probe_fails_fast_without_credentials(tmp_path, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    # Belt and suspenders: disable .env loading outright. python-dotenv's
+    # default search walks up from the *calling source file's location*,
+    # not the working directory, so chdir alone does NOT stop it from
+    # finding this project's real .env — that gap once let this exact test
+    # silently pick up a real key and make a full, uncapped live probe run
+    # against the Anthropic API. Never trust cwd isolation for this again.
+    monkeypatch.setattr("catalogdiff.probes.dotenv_support.load_dotenv_if_available", lambda: None)
+    monkeypatch.chdir(tmp_path)
     a = _write(tmp_path, "a.yaml", A_YAML)
     b = _write(tmp_path, "b.yaml", B_YAML)
     result = CliRunner().invoke(cli, ["diff", str(a), str(b), "--probe"])

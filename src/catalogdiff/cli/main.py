@@ -12,7 +12,7 @@ from catalogdiff.pipeline import run_static, run_with_probes
 from catalogdiff.policy import Severity
 from catalogdiff.policy import load as load_policy
 from catalogdiff.probes import ProbeConfig
-from catalogdiff.probes.errors import CostGuardExceeded, CredentialsMissingError
+from catalogdiff.probes.errors import ProbeError
 from catalogdiff.report import EXIT_ERROR
 from catalogdiff.schema.errors import CatalogDiffError
 
@@ -77,7 +77,7 @@ def diff(
             report = run_with_probes(profile_a, profile_b, policy=policy, fail_on=severity, probe_config=probe_config)
         else:
             report = run_static(profile_a, profile_b, policy=policy, fail_on=severity)
-    except (CredentialsMissingError, CostGuardExceeded, CatalogDiffError) as e:
+    except (ProbeError, CatalogDiffError) as e:
         click.echo(str(e), err=True)
         sys.exit(EXIT_ERROR)
 

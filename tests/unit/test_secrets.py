@@ -7,8 +7,16 @@ from catalogdiff.probes.config import ProbeConfig
 from catalogdiff.probes.errors import CredentialsMissingError
 
 
-def test_probe_without_credentials_fails_fast_with_clear_message(monkeypatch):
+def test_probe_without_credentials_fails_fast_with_clear_message(monkeypatch, tmp_path):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    # Belt and suspenders: disable .env loading outright rather than relying
+    # on chdir. python-dotenv's default search walks up from the *calling
+    # source file's location*, not the working directory, so chdir alone
+    # does NOT stop it from finding this project's real .env — that gap
+    # once let this test silently pick up a real key. Never trust cwd
+    # isolation for this again.
+    monkeypatch.setattr("catalogdiff.probes.dotenv_support.load_dotenv_if_available", lambda: None)
+    monkeypatch.chdir(tmp_path)
     with pytest.raises(CredentialsMissingError) as exc_info:
         AnthropicBackend(model="claude-haiku-4-5-20251001")
     assert "ANTHROPIC_API_KEY" in str(exc_info.value)

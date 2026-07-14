@@ -13,3 +13,4 @@ htmlcov/
 .ruff_cache/
 .env
 *.cache.json
+.DS_Store

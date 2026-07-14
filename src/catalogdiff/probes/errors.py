@@ -21,6 +21,23 @@ class CredentialsMissingError(ProbeError):
         )
 
 
+class UnknownModelPricingError(ProbeError):
+    """Raised when --probe targets a model with no known price per token.
+
+    A cost guard that silently prices an unknown model at $0 isn't
+    guarding anything — this must fail loud instead, per the same
+    fail-fast philosophy as CredentialsMissingError.
+    """
+
+    def __init__(self, model: str, *, known_models: list[str]):
+        self.model = model
+        self.known_models = known_models
+        super().__init__(
+            f"no known pricing for model {model!r}; cannot enforce --max-cost. "
+            f"Known models: {known_models}. Add pricing in probes/pricing.py or use --max-calls only."
+        )
+
+
 class CostGuardExceeded(ProbeError):
     """Raised when a run would exceed --max-calls / --max-cost.
 

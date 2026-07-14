@@ -114,11 +114,19 @@ catalogdiff diff a.yaml b.yaml --policy my_policy.yaml
 
 ## Cause -> effect: the `--probe` slice
 
-Static analysis flags *that* two profiles diverge. The probe engine confirms *whether it matters*. Today this covers the flagship case: when `truncation.unit` or `limits.max_output` is `UNIT_MISMATCH` or `SEMANTIC_UNVERIFIABLE`, the linker runs a truncation-boundary probe — it converts each side's declared limit into a candidate token budget under its own claimed unit, sends the same long-output task suite through each budget, and bootstraps a confidence interval on the difference in truncation rate. A `CausalFinding` is `confirmed: true` only if that gap is both statistically significant and backed by at least `min_n=8` samples per side (calibrated in `src/catalogdiff/probes/power_analysis.py` to reliably detect the truncation-rate gap this bug class actually produces).
+Static analysis flags *that* two profiles diverge. The probe engine confirms *whether it matters*, by running the same task suite through both profiles' real, live-configured API calls. Three registered probes, each one registry entry away from the differ:
 
-Cost and reproducibility guardrails: `--max-calls` / `--max-cost` abort the run before exceeding the ceiling without corrupting partial results; every probe result is cached by `(profile_hash, task_hash, seed, run_index)` so a re-run with the same `--seed` is free and produces an identical report.
+| Config divergence | Probe | What it measures |
+|---|---|---|
+| `truncation.unit`, `limits.max_output` (`UNIT_MISMATCH` / `SEMANTIC_UNVERIFIABLE`) | `truncation_unit_boundary` | Converts each side's declared limit into a candidate token budget under its own claimed unit, sends the same bounded-length-target task suite through each budget, bootstraps the difference in truncation rate. |
+| `tool_calling.enabled`, `tool_choice_default`, `parallel_tool_calls` | `tool_call_rate` | Offers tools to the API call only if the profile's `enabled` says to, with the declared `tool_choice`, runs a tool-amenable task suite, bootstraps the difference in tool-calls-per-task — the metric behind the project's own motivating incident (41.7 vs 21.0). |
+| `reasoning.supported`, `reasoning.mode` | `reasoning_invocation` | Requests extended thinking only if the profile's `supported` says to, runs a reasoning-amenable task suite, bootstraps the difference in reasoning-invocation rate. |
 
-Broader behavioral probes (tool-call rate, reasoning invocation) are deliberately out of scope for this build — see "What's not built yet" below.
+A `CausalFinding` is `confirmed: true` only if the gap is both statistically significant and backed by at least `min_n=8` samples per side (calibrated in `src/catalogdiff/probes/power_analysis.py` for the truncation case's rate gap; the same default applies to the other two probes).
+
+Cost and reproducibility guardrails: `--max-calls` / `--max-cost` abort the run before exceeding the ceiling without corrupting partial results, priced against real per-model token rates (`src/catalogdiff/probes/pricing.py`) rather than a stub; every probe result is cached by `(profile_hash, task_hash, seed, run_index)` so a re-run with the same `--seed` is free and produces an identical report (cost included — a cache-hit rerun costs $0).
+
+All three probes were validated two ways: with a `FakeBackend` in the test suite (zero cost, deterministic), and against the real Anthropic API with a capped `--max-calls` (real dollars, real response parsing, real cost accounting verified to the cent against the API's own token usage). The truncation probe's task suite went through one real revision this way — an earlier version asked for maximum-length output, which saturated *both* candidate budgets on a real model and compressed the signal into noise; it now targets a computed word count between the two budgets instead. See `test_task_suite.py::test_no_prompt_asks_for_maximum_length` for the regression guard.
 
 ## Benchmark
 
@@ -143,7 +151,7 @@ Static-only, deterministic, zero model calls — safe to run on every deploy wit
 
 ```bash
 pip install -e ".[dev,probe]"
-pytest                 # 71 tests: schema, adapter, differ, policy, linker/probes, report, CLI, benchmark
+pytest                 # 84 tests: schema, adapter, differ, policy, linker/probes, report, CLI, benchmark
 pytest --cov=catalogdiff --cov-report=term-missing
 ```
 
@@ -151,6 +159,6 @@ Notable tests: [`test_differ.py::test_bytes_vs_tokens_numerically_equal_is_unit_
 
 ## What's built vs. what's not
 
-Built: the full static core (schema, generic-YAML adapter, differ, severity/policy layer, reporting, CLI, benchmark) and the Phase 2 cause->effect slice for the truncation-unit case (linker, probe engine, statistics, cost/cache guards).
+Built: the full static core (schema, generic-YAML adapter, differ, severity/policy layer, reporting, CLI, benchmark) and the full Phase 2/3 cause->effect layer: three live behavioral probes (truncation-unit boundary, tool-call rate, reasoning invocation), all registered in the linker, all validated against both a fake backend and the real Anthropic API with real cost accounting.
 
-Not built (by scope decision, not oversight): provider-specific adapters (Azure, Bedrock) beyond the generic YAML format; broader behavioral probes (tool-call rate, reasoning-invocation rate) and the sampling/power-analysis work that comes with them; structured JSON logging across layer boundaries. The architecture is decoupled specifically so these can be added without touching what's already here — a new adapter is one module, a new probe is one registry entry.
+Not built (by scope decision, not oversight): provider-specific adapters (Azure, Bedrock) beyond the generic YAML format; structured JSON logging across layer boundaries; provider rate-limit backoff (the cost guard stops the run cleanly, but doesn't retry through a 429). The architecture is decoupled specifically so these can be added without touching what's already here — a new adapter is one module, a new probe is one registry entry.

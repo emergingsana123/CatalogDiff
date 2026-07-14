@@ -20,6 +20,7 @@ from catalogdiff.probes.cache import ProbeCache, make_cache_key, profile_hash, t
 from catalogdiff.probes.config import ProbeConfig
 from catalogdiff.probes.cost_guard import CostGuard
 from catalogdiff.probes.errors import CostGuardExceeded
+from catalogdiff.probes.pricing import CHARS_PER_TOKEN_ESTIMATE, estimate_cost_usd
 from catalogdiff.probes.stats import bootstrap_diff_of_proportions
 from catalogdiff.probes.task_suite import TRUNCATION_BOUNDARY_SUITE_VERSION, select_tasks
 from catalogdiff.schema.models import CanonicalProfile, TypedQuantity, Unit
@@ -63,13 +64,27 @@ def _run_side(
         if cached is not None:
             outcomes.append(cached["truncated"])
             continue
+        # Worst-case estimate before the call: we don't know the real output
+        # length yet, so price it as if the call produces the full max_tokens.
+        estimated_input_tokens = max(1, round(len(task) / CHARS_PER_TOKEN_ESTIMATE))
+        estimated_cost = estimate_cost_usd(config.model, estimated_input_tokens, token_budget)
         try:
-            cost_guard.check_before_call()
+            cost_guard.check_before_call(estimated_cost=estimated_cost)
         except CostGuardExceeded:
             break
         response = backend.complete(task, token_budget)
-        cost_guard.record_call()
-        cache.set(key, {"truncated": response.truncated, "output_tokens": response.output_tokens, "stop_reason": response.stop_reason})
+        actual_cost = estimate_cost_usd(config.model, response.input_tokens, response.output_tokens)
+        cost_guard.record_call(actual_cost=actual_cost)
+        cache.set(
+            key,
+            {
+                "truncated": response.truncated,
+                "input_tokens": response.input_tokens,
+                "output_tokens": response.output_tokens,
+                "stop_reason": response.stop_reason,
+                "cost_usd": actual_cost,
+            },
+        )
         outcomes.append(response.truncated)
     return outcomes
 
@@ -101,7 +116,7 @@ def run(
             skip_reason="cannot derive a token budget: limits.max_output unit is unknown on at least one side",
         )
 
-    tasks = select_tasks(seed=config.seed, n=config.min_n)
+    tasks = select_tasks(seed=config.seed, n=config.min_n, budget_a_tokens=budget_a, budget_b_tokens=budget_b)
 
     a_outcomes = _run_side("a", profile_a, budget_a, tasks, backend, cache, cost_guard, config)
     b_outcomes = _run_side("b", profile_b, budget_b, tasks, backend, cache, cost_guard, config)
@@ -117,6 +132,7 @@ def run(
             confirmed=False,
             skipped=True,
             skip_reason="cost guard exhausted before any samples were collected on one side",
+            detail={"cost_guard_cumulative_usd": round(cost_guard.cost_so_far, 6)},
         )
 
     comparison = bootstrap_diff_of_proportions(
@@ -144,6 +160,7 @@ def run(
             "budget_a_tokens": budget_a,
             "budget_b_tokens": budget_b,
             "task_suite_version": TRUNCATION_BOUNDARY_SUITE_VERSION,
+            "cost_guard_cumulative_usd": round(cost_guard.cost_so_far, 6),
             **comparison.model_dump(),
         },
     )
