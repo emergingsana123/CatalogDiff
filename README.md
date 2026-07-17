@@ -6,6 +6,37 @@ Motivating incident: the same model, served through two endpoints, produced 41.7
 
 **Guarantee:** a pass means no field exceeded its tolerance and no field's equivalence was left unverifiable, across everything modeled or probed. It does not mean the profiles are behaviorally identical in dimensions CatalogDiff doesn't cover. Not a schema validator, not a benchmark harness, doesn't fix profiles — it reports.
 
+## CatalogDiff Pipeline
+
+```mermaid
+flowchart TD
+
+    A1["profile_a.yaml<br/>Raw Catalog Config"]
+    A2["profile_b.yaml<br/>Raw Catalog Config"]
+
+    Adapter["Adapter<br/>Parse raw catalog → Canonical"]
+    Canonical["Canonical Profile (A,B)<br/>value • unit • tokenizer_id • confidence"]
+    Differ["Static Differ<br/>8 deterministic comparison types<br/>Zero model calls"]
+    Policy["Policy / Severity<br/>Critical • Warning • Unverifiable • Cosmetic"]
+    Report["Report<br/>Markdown • JSON • CLI Exit Code"]
+
+    Linker["Linker<br/>Finding → Probe"]
+    Probe["Probe Engine<br/>API Calls • Cache • Cost Guard"]
+    Registry["Registered Probes<br/>• truncation_unit_boundary<br/>• tool_call_rate<br/>• reasoning_invocation"]
+
+    A1 --> Adapter
+    A2 --> Adapter
+    Adapter --> Canonical
+    Canonical --> Differ
+    Differ --> Policy
+    Policy --> Report
+
+    Differ -. Suspicious finding .-> Linker
+    Linker -.-> Probe
+    Probe -.-> Registry
+    Registry -. Confirmed results .-> Report
+```
+
 ## Install
 
 ```bash
